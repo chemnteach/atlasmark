@@ -1,0 +1,1602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AtlasMark — Interactive World Travel Map</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter, Playfair Display, JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
+    
+    <!-- D3.js v7 & TopoJSON Client v3 -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        .font-serif-vintage {
+            font-family: 'Playfair Display', Georgia, serif;
+        }
+        .font-mono-blueprint {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Custom subtle scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Smooth SVG country transitions */
+        .country-path {
+            transition: fill 0.25s ease, stroke 0.25s ease, opacity 0.2s ease, filter 0.25s ease;
+            cursor: pointer;
+        }
+        .country-path:hover {
+            opacity: 0.85;
+        }
+        .microstate-pin {
+            transition: fill 0.25s ease, r 0.2s ease, stroke 0.25s ease;
+            cursor: pointer;
+        }
+        .microstate-pin:hover {
+            opacity: 0.9;
+        }
+
+        /* Map container transitions */
+        #map-stage {
+            transition: background-color 0.35s ease, border-color 0.35s ease;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col selection:bg-indigo-100 selection:text-indigo-900">
+
+    <!-- Top Navigation & Privacy Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand -->
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-slate-900 leading-tight">AtlasMark</h1>
+                    <p class="text-xs text-slate-500">World Travel Footprint &amp; Creative Map Studio</p>
+                </div>
+            </div>
+
+            <!-- Prominent Privacy Badge -->
+            <div class="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-1.5 rounded-full text-xs font-medium shadow-sm">
+                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+                </svg>
+                <span><strong>No Data Collected</strong> — 100% Local &amp; Private (Saved Only on This Device)</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Split-Screen Workspace -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        
+        <!-- LEFT SIDEBAR: Country & Territory Selector -->
+        <aside class="lg:col-span-4 xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:h-[calc(100vh-140px)] lg:sticky lg:top-[76px] overflow-hidden">
+            <!-- Sidebar Header & Search -->
+            <div class="p-4 border-b border-slate-100 space-y-3 bg-white">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <h2 class="text-sm font-semibold text-slate-800 truncate">Destinations (<span id="sidebar-count">0</span>/245)</h2>
+                        <span id="save-status-pill" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 transition-all duration-300 shrink-0" title="Changes are automatically saved to your browser's local storage">
+                            <span>&#10003; Saved locally</span>
+                        </span>
+                    </div>
+                    <button id="btn-clear-all" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2.5 py-1 rounded-lg transition-colors shrink-0">
+                        Clear All
+                    </button>
+                </div>
+
+                <!-- Local Backup Utility Bar: Export / Import JSON -->
+                <div class="flex items-center gap-2">
+                    <button id="btn-export-json" title="Download your selections as a JSON backup file" class="flex-1 inline-flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg transition-colors">
+                        <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        <span>Export List</span>
+                    </button>
+                    <button id="btn-import-json" title="Restore selections from a previously exported JSON file" class="flex-1 inline-flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg transition-colors">
+                        <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                        </svg>
+                        <span>Import List</span>
+                    </button>
+                    <input id="import-json-input" type="file" accept="application/json,.json" class="hidden">
+                </div>
+
+                <!-- Search Input -->
+                <div class="relative">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <path d="M21 21l-4.35-4.35"></path>
+                    </svg>
+                    <input id="country-search" type="text" placeholder="Search 245 places (UK, England, Saba, Tahiti)..." class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white transition-all">
+                </div>
+
+                <!-- View Toggle: All vs Visited Only -->
+                <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                    <button id="toggle-view-all" class="flex-1 text-xs font-semibold py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition-all">
+                        All Places
+                    </button>
+                    <button id="toggle-view-visited" class="flex-1 text-xs font-medium py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+                        Visited Only
+                    </button>
+                </div>
+
+                <!-- Region Filter Pills -->
+                <div id="continent-pills" class="flex flex-wrap gap-1.5 pt-0.5">
+                    <!-- Populated via JS -->
+                </div>
+            </div>
+
+            <!-- Scrollable Country List -->
+            <div id="country-list" class="flex-1 overflow-y-auto p-2 space-y-0.5 max-h-[380px] lg:max-h-none">
+                <!-- Populated via JS -->
+            </div>
+        </aside>
+
+        <!-- RIGHT MAIN STAGE: Stats, Format Switcher & Interactive Map -->
+        <section class="lg:col-span-8 xl:col-span-9 flex flex-col gap-5">
+            
+            <!-- Live Numerical Feedback & Stats Bar -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <!-- Stat 1: Total Destinations -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Destinations</p>
+                        <div class="mt-1 flex items-baseline gap-1.5">
+                            <span id="stat-total" class="text-2xl sm:text-3xl font-bold text-slate-900">0</span>
+                            <span class="text-xs sm:text-sm font-medium text-slate-400">/ 245</span>
+                        </div>
+                        <p id="stat-percent" class="text-xs font-semibold text-indigo-600 mt-0.5">0.0% of world</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 21v-4m0 0V5a2 2 0 012-2h6.5l1 1H21l-3 6 3 6h-8.5l-1-1H5a2 2 0 00-2 2zm9-13.5V9"></path>
+                        </svg>
+                    </div>
+                </div>
+
+                <!-- Stat 2: Sovereign Countries -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">UN Countries</p>
+                        <div class="mt-1 flex items-baseline gap-1.5">
+                            <span id="stat-countries" class="text-2xl sm:text-3xl font-bold text-slate-900">0</span>
+                            <span class="text-xs sm:text-sm font-medium text-slate-400">/ 195</span>
+                        </div>
+                        <p id="stat-countries-pct" class="text-xs text-slate-400 mt-0.5">0.0% sovereign</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"></path>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"></path>
+                        </svg>
+                    </div>
+                </div>
+
+                <!-- Stat 3: Europe & Caribbean Quick Highlights -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Europe / Carib.</p>
+                        <div class="mt-1 flex items-baseline gap-1.5">
+                            <span id="stat-europe" class="text-xl sm:text-2xl font-bold text-slate-900">0</span>
+                            <span class="text-xs font-medium text-slate-400">/52</span>
+                            <span class="text-slate-300">&bull;</span>
+                            <span id="stat-caribbean" class="text-xl sm:text-2xl font-bold text-cyan-700">0</span>
+                            <span class="text-xs font-medium text-slate-400">/30</span>
+                        </div>
+                        <p id="stat-caribbean-pct" class="text-xs font-semibold text-cyan-600 mt-0.5">0.0% Caribbean</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                        </svg>
+                    </div>
+                </div>
+
+                <!-- Stat 4: Regions Visited -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Regions</p>
+                        <div class="mt-1 flex items-baseline gap-1.5">
+                            <span id="stat-continents" class="text-2xl sm:text-3xl font-bold text-slate-900">0</span>
+                            <span class="text-xs sm:text-sm font-medium text-slate-400">/ 8</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-0.5">World Regions</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"></path>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5 Creative Map Format Switcher & Actions -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-sm font-semibold text-slate-800">Map Style Format</h2>
+                        <p class="text-xs text-slate-500">Choose one of 5 creative themes — click any country on the map to toggle it.</p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <!-- Toggle Embedded Stats Badge on Map -->
+                        <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer select-none">
+                            <input id="toggle-map-badge" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900">
+                            <span>Show Stats on Map</span>
+                        </label>
+                        <!-- Download PNG Button -->
+                        <button id="btn-download-png" class="inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-sm transition-all active:scale-95">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                            </svg>
+                            <span>Download Map (PNG)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 5 Theme Buttons -->
+                <div id="theme-switcher" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+                    <!-- Populated via JS -->
+                </div>
+            </div>
+
+            <!-- Interactive Map Canvas Container -->
+            <div id="map-stage" class="relative rounded-2xl border border-slate-200 shadow-md overflow-hidden aspect-[16/9.5] w-full bg-[#f4ecd8]">
+                <!-- Loading Indicator -->
+                <div id="map-loading" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-50/90 z-20">
+                    <div class="w-8 h-8 border-4 border-slate-300 border-t-slate-900 rounded-full animate-spin mb-3"></div>
+                    <p class="text-sm font-medium text-slate-600">Loading World Atlas...</p>
+                </div>
+
+                <!-- D3 SVG Map -->
+                <svg id="world-map-svg" class="w-full h-full block select-none" viewBox="0 0 1100 640" preserveAspectRatio="xMidYMid meet"></svg>
+
+                <!-- Floating Quick-Zoom & Zoom Controls -->
+                <div class="absolute bottom-4 right-4 flex items-end gap-2 z-10">
+                    <div class="flex flex-wrap justify-end gap-1.5">
+                        <button id="zoom-world" title="Reset to World View" class="h-8 px-2.5 rounded-xl bg-white/95 hover:bg-white text-slate-800 border border-slate-200 shadow-sm text-xs font-semibold transition-all active:scale-95">
+                            World
+                        </button>
+                        <button id="zoom-europe" title="Zoom to Europe" class="h-8 px-2.5 rounded-xl bg-white/95 hover:bg-white text-slate-800 border border-slate-200 shadow-sm text-xs font-semibold transition-all active:scale-95">
+                            Europe
+                        </button>
+                        <button id="zoom-caribbean" title="Zoom to Caribbean" class="h-8 px-2.5 rounded-xl bg-white/95 hover:bg-white text-cyan-700 border border-cyan-200 shadow-sm text-xs font-semibold transition-all active:scale-95">
+                            Caribbean
+                        </button>
+                        <button id="zoom-oceania" title="Zoom to Oceania" class="h-8 px-2.5 rounded-xl bg-white/95 hover:bg-white text-slate-800 border border-slate-200 shadow-sm text-xs font-semibold transition-all active:scale-95">
+                            Oceania
+                        </button>
+                    </div>
+                    <div class="flex flex-col gap-1.5">
+                        <button id="zoom-in" title="Zoom In" class="w-8 h-8 rounded-xl bg-white/95 hover:bg-white text-slate-800 border border-slate-200 shadow-sm flex items-center justify-center font-bold text-base transition-all active:scale-95">+</button>
+                        <button id="zoom-out" title="Zoom Out" class="w-8 h-8 rounded-xl bg-white/95 hover:bg-white text-slate-800 border border-slate-200 shadow-sm flex items-center justify-center font-bold text-base transition-all active:scale-95">&minus;</button>
+                    </div>
+                </div>
+
+                <!-- Hover Tooltip -->
+                <div id="map-tooltip" class="pointer-events-none fixed z-50 hidden px-3 py-2 rounded-xl bg-slate-900/95 text-white text-xs shadow-xl border border-slate-700/80 backdrop-blur-sm">
+                    <div id="tooltip-name" class="font-semibold text-sm"></div>
+                    <div class="flex items-center gap-2 mt-0.5 text-slate-300">
+                        <span id="tooltip-continent"></span>
+                        <span>&bull;</span>
+                        <span id="tooltip-status" class="font-medium"></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Continent & Region Breakdown -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-sm font-semibold text-slate-800">Complete Region Breakdown</h3>
+                    <span class="text-xs text-slate-500">Live progress across all 8 regions (195 sovereign + 50 territories)</span>
+                </div>
+                <div id="continent-breakdown" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
+                    <!-- Populated via JS -->
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- Toast Notification (Replaces alert) -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden flex items-center gap-3 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg border border-slate-700 transition-all">
+        <span id="toast-message"></span>
+        <button id="toast-undo-btn" class="hidden bg-indigo-500 hover:bg-indigo-400 text-white font-semibold px-2.5 py-1 rounded-lg transition-colors">
+            Undo
+        </button>
+    </div>
+
+    <!-- Explicit Privacy Footer -->
+    <footer class="bg-white border-t border-slate-200 mt-8">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+            <div class="flex items-center gap-2 text-slate-700 font-medium">
+                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                </svg>
+                <span>No Data Collected — 100% Local &amp; Private. Your selections are saved only in your browser's local storage on this device and are never transmitted to any server.</span>
+            </div>
+            <div class="text-slate-400">
+                AtlasMark &bull; 195 UN Countries + 50 Territories (245 Total)
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. COMPLETE 245-DESTINATION DATASET (195 SOVEREIGN + 50 TERRITORIES)
+         * ============================================================================
+         */
+        const CONTINENTS = [
+            "Europe",
+            "Africa",
+            "Asia",
+            "North America",
+            "Caribbean",
+            "South America",
+            "Oceania",
+            "Antarctica"
+        ];
+
+        const COUNTRIES = [
+            // --- EUROPE (52: 44 Sovereign + 8 Territories/Regions) ---
+            { id: "008", name: "Albania", continent: "Europe", coords: [20.17, 41.15] },
+            { id: "020", name: "Andorra", continent: "Europe", coords: [1.52, 42.51] },
+            { id: "040", name: "Austria", continent: "Europe", coords: [14.55, 47.52] },
+            { id: "112", name: "Belarus", continent: "Europe", coords: [27.95, 53.71] },
+            { id: "056", name: "Belgium", continent: "Europe", coords: [4.47, 50.50] },
+            { id: "070", name: "Bosnia and Herzegovina", continent: "Europe", coords: [17.68, 43.92] },
+            { id: "100", name: "Bulgaria", continent: "Europe", coords: [25.49, 42.73] },
+            { id: "191", name: "Croatia", continent: "Europe", coords: [15.20, 45.10] },
+            { id: "203", name: "Czechia", continent: "Europe", aliases: ["Czech Republic"], coords: [15.47, 49.82] },
+            { id: "208", name: "Denmark", continent: "Europe", coords: [9.50, 56.26] },
+            { id: "233", name: "Estonia", continent: "Europe", coords: [25.01, 58.60] },
+            { id: "246", name: "Finland", continent: "Europe", coords: [25.75, 61.92] },
+            { id: "250", name: "France", continent: "Europe", coords: [2.21, 46.23] },
+            { id: "276", name: "Germany", continent: "Europe", coords: [10.45, 51.17] },
+            { id: "300", name: "Greece", continent: "Europe", coords: [21.82, 39.07] },
+            { id: "348", name: "Hungary", continent: "Europe", coords: [19.50, 47.16] },
+            { id: "352", name: "Iceland", continent: "Europe", coords: [-19.02, 64.96] },
+            { id: "372", name: "Ireland", continent: "Europe", coords: [-8.24, 53.41] },
+            { id: "380", name: "Italy", continent: "Europe", coords: [12.57, 41.87] },
+            { id: "428", name: "Latvia", continent: "Europe", coords: [24.60, 56.88] },
+            { id: "438", name: "Liechtenstein", continent: "Europe", coords: [9.55, 47.17] },
+            { id: "440", name: "Lithuania", continent: "Europe", coords: [23.88, 55.17] },
+            { id: "442", name: "Luxembourg", continent: "Europe", coords: [6.13, 49.82] },
+            { id: "470", name: "Malta", continent: "Europe", coords: [14.38, 35.94] },
+            { id: "498", name: "Moldova", continent: "Europe", coords: [28.37, 47.41] },
+            { id: "492", name: "Monaco", continent: "Europe", coords: [7.41, 43.73] },
+            { id: "499", name: "Montenegro", continent: "Europe", coords: [19.37, 42.71] },
+            { id: "528", name: "Netherlands", continent: "Europe", aliases: ["Holland"], coords: [5.29, 52.13] },
+            { id: "807", name: "North Macedonia", continent: "Europe", aliases: ["Macedonia"], coords: [21.75, 41.61] },
+            { id: "578", name: "Norway", continent: "Europe", coords: [8.47, 60.47] },
+            { id: "616", name: "Poland", continent: "Europe", coords: [19.15, 51.92] },
+            { id: "620", name: "Portugal", continent: "Europe", coords: [-8.22, 39.40] },
+            { id: "642", name: "Romania", continent: "Europe", coords: [24.97, 45.94] },
+            { id: "643", name: "Russia", continent: "Europe", aliases: ["Russian Federation"], coords: [105.32, 61.52] },
+            { id: "674", name: "San Marino", continent: "Europe", coords: [12.46, 43.94] },
+            { id: "688", name: "Serbia", continent: "Europe", coords: [21.01, 44.02] },
+            { id: "703", name: "Slovakia", continent: "Europe", coords: [19.70, 48.67] },
+            { id: "705", name: "Slovenia", continent: "Europe", coords: [14.99, 46.15] },
+            { id: "724", name: "Spain", continent: "Europe", coords: [-3.75, 40.46] },
+            { id: "752", name: "Sweden", continent: "Europe", coords: [18.64, 60.13] },
+            { id: "756", name: "Switzerland", continent: "Europe", coords: [8.23, 46.82] },
+            { id: "804", name: "Ukraine", continent: "Europe", coords: [31.17, 48.38] },
+            { id: "826", name: "United Kingdom", continent: "Europe", aliases: ["UK", "England", "Scotland", "Wales", "Northern Ireland", "Britain", "Great Britain"], coords: [-3.44, 55.38] },
+            { id: "336", name: "Vatican City", continent: "Europe", aliases: ["Holy See"], coords: [12.45, 41.90] },
+            // Europe Territories (8)
+            { id: "248", name: "Åland Islands", continent: "Europe", aliases: ["Aland"], isTerritory: true, territoryTag: "FI", coords: [19.92, 60.18] },
+            { id: "234", name: "Faroe Islands", continent: "Europe", isTerritory: true, territoryTag: "DK", coords: [-6.91, 61.89] },
+            { id: "292", name: "Gibraltar", continent: "Europe", isTerritory: true, territoryTag: "UK", coords: [-5.35, 36.14] },
+            { id: "831", name: "Guernsey", continent: "Europe", isTerritory: true, territoryTag: "UK", coords: [-2.58, 49.46] },
+            { id: "833", name: "Isle of Man", continent: "Europe", isTerritory: true, territoryTag: "UK", coords: [-4.55, 54.24] },
+            { id: "832", name: "Jersey", continent: "Europe", isTerritory: true, territoryTag: "UK", coords: [-2.13, 49.21] },
+            { id: "XKX", name: "Kosovo", continent: "Europe", isTerritory: true, territoryTag: "EU", coords: [20.90, 42.60] },
+            { id: "744", name: "Svalbard and Jan Mayen", continent: "Europe", aliases: ["Svalbard"], isTerritory: true, territoryTag: "NO", coords: [20.98, 77.55] },
+
+            // --- AFRICA (58: 54 Sovereign + 4 Territories) ---
+            { id: "012", name: "Algeria", continent: "Africa", coords: [1.66, 28.03] },
+            { id: "024", name: "Angola", continent: "Africa", coords: [17.87, -11.20] },
+            { id: "204", name: "Benin", continent: "Africa", coords: [2.32, 9.31] },
+            { id: "072", name: "Botswana", continent: "Africa", coords: [24.68, -22.33] },
+            { id: "854", name: "Burkina Faso", continent: "Africa", coords: [-1.56, 12.24] },
+            { id: "108", name: "Burundi", continent: "Africa", coords: [29.92, -3.37] },
+            { id: "132", name: "Cabo Verde", continent: "Africa", aliases: ["Cape Verde"], coords: [-23.60, 15.12] },
+            { id: "120", name: "Cameroon", continent: "Africa", coords: [12.35, 7.37] },
+            { id: "140", name: "Central African Republic", continent: "Africa", aliases: ["CAR"], coords: [20.94, 6.61] },
+            { id: "148", name: "Chad", continent: "Africa", coords: [18.73, 15.45] },
+            { id: "174", name: "Comoros", continent: "Africa", coords: [43.33, -11.65] },
+            { id: "178", name: "Congo (Republic of the)", continent: "Africa", aliases: ["Republic of the Congo", "Congo-Brazzaville"], coords: [15.83, -0.23] },
+            { id: "180", name: "DR Congo", continent: "Africa", aliases: ["Democratic Republic of the Congo", "Congo-Kinshasa"], coords: [21.76, -4.04] },
+            { id: "384", name: "Côte d'Ivoire", continent: "Africa", aliases: ["Ivory Coast"], coords: [-5.55, 7.54] },
+            { id: "262", name: "Djibouti", continent: "Africa", coords: [42.59, 11.83] },
+            { id: "818", name: "Egypt", continent: "Africa", coords: [30.80, 26.82] },
+            { id: "226", name: "Equatorial Guinea", continent: "Africa", coords: [10.27, 1.65] },
+            { id: "232", name: "Eritrea", continent: "Africa", coords: [39.78, 15.18] },
+            { id: "748", name: "Eswatini", continent: "Africa", aliases: ["Swaziland"], coords: [31.47, -26.52] },
+            { id: "231", name: "Ethiopia", continent: "Africa", coords: [40.49, 9.15] },
+            { id: "266", name: "Gabon", continent: "Africa", coords: [11.61, -0.80] },
+            { id: "270", name: "Gambia", continent: "Africa", aliases: ["The Gambia"], coords: [-15.31, 13.44] },
+            { id: "288", name: "Ghana", continent: "Africa", coords: [-1.02, 7.95] },
+            { id: "324", name: "Guinea", continent: "Africa", coords: [-9.70, 9.95] },
+            { id: "624", name: "Guinea-Bissau", continent: "Africa", coords: [-15.18, 11.80] },
+            { id: "404", name: "Kenya", continent: "Africa", coords: [37.91, -0.02] },
+            { id: "426", name: "Lesotho", continent: "Africa", coords: [28.23, -29.61] },
+            { id: "430", name: "Liberia", continent: "Africa", coords: [-9.43, 6.43] },
+            { id: "434", name: "Libya", continent: "Africa", coords: [17.23, 26.34] },
+            { id: "450", name: "Madagascar", continent: "Africa", coords: [46.87, -18.77] },
+            { id: "454", name: "Malawi", continent: "Africa", coords: [34.30, -13.25] },
+            { id: "466", name: "Mali", continent: "Africa", coords: [-4.00, 17.57] },
+            { id: "478", name: "Mauritania", continent: "Africa", coords: [-10.94, 21.01] },
+            { id: "480", name: "Mauritius", continent: "Africa", coords: [57.55, -20.35] },
+            { id: "504", name: "Morocco", continent: "Africa", coords: [-7.09, 31.79] },
+            { id: "508", name: "Mozambique", continent: "Africa", coords: [35.53, -18.67] },
+            { id: "516", name: "Namibia", continent: "Africa", coords: [18.49, -22.96] },
+            { id: "562", name: "Niger", continent: "Africa", coords: [8.08, 17.61] },
+            { id: "566", name: "Nigeria", continent: "Africa", coords: [8.68, 9.08] },
+            { id: "646", name: "Rwanda", continent: "Africa", coords: [29.87, -1.94] },
+            { id: "678", name: "São Tomé and Príncipe", continent: "Africa", aliases: ["Sao Tome"], coords: [6.61, 0.19] },
+            { id: "686", name: "Senegal", continent: "Africa", coords: [-14.45, 14.50] },
+            { id: "690", name: "Seychelles", continent: "Africa", coords: [55.49, -4.68] },
+            { id: "694", name: "Sierra Leone", continent: "Africa", coords: [-11.78, 8.46] },
+            { id: "706", name: "Somalia", continent: "Africa", coords: [46.20, 5.15] },
+            { id: "710", name: "South Africa", continent: "Africa", coords: [22.94, -30.56] },
+            { id: "728", name: "South Sudan", continent: "Africa", coords: [31.31, 6.88] },
+            { id: "729", name: "Sudan", continent: "Africa", coords: [30.22, 12.86] },
+            { id: "834", name: "Tanzania", continent: "Africa", coords: [34.89, -6.37] },
+            { id: "768", name: "Togo", continent: "Africa", coords: [0.82, 8.62] },
+            { id: "788", name: "Tunisia", continent: "Africa", coords: [9.54, 33.89] },
+            { id: "800", name: "Uganda", continent: "Africa", coords: [32.29, 1.37] },
+            { id: "894", name: "Zambia", continent: "Africa", coords: [27.85, -13.13] },
+            { id: "716", name: "Zimbabwe", continent: "Africa", coords: [29.15, -19.02] },
+            // Africa Territories (4)
+            { id: "175", name: "Mayotte", continent: "Africa", isTerritory: true, territoryTag: "FR", coords: [45.17, -12.83] },
+            { id: "638", name: "Réunion", continent: "Africa", aliases: ["Reunion"], isTerritory: true, territoryTag: "FR", coords: [55.54, -21.12] },
+            { id: "654", name: "Saint Helena", continent: "Africa", isTerritory: true, territoryTag: "UK", coords: [-5.71, -15.97] },
+            { id: "732", name: "Western Sahara", continent: "Africa", isTerritory: true, territoryTag: "AF", coords: [-12.89, 24.22] },
+
+            // --- ASIA (51: 48 Sovereign + 3 Territories/Regions) ---
+            { id: "004", name: "Afghanistan", continent: "Asia", coords: [67.71, 33.94] },
+            { id: "051", name: "Armenia", continent: "Asia", coords: [45.04, 40.07] },
+            { id: "031", name: "Azerbaijan", continent: "Asia", coords: [47.58, 40.14] },
+            { id: "048", name: "Bahrain", continent: "Asia", coords: [50.56, 26.07] },
+            { id: "050", name: "Bangladesh", continent: "Asia", coords: [90.36, 23.68] },
+            { id: "064", name: "Bhutan", continent: "Asia", coords: [90.43, 27.51] },
+            { id: "096", name: "Brunei", continent: "Asia", coords: [114.73, 4.54] },
+            { id: "116", name: "Cambodia", continent: "Asia", coords: [104.99, 12.57] },
+            { id: "156", name: "China", continent: "Asia", coords: [104.20, 35.86] },
+            { id: "196", name: "Cyprus", continent: "Asia", coords: [33.43, 35.13] },
+            { id: "268", name: "Georgia", continent: "Asia", coords: [43.36, 42.32] },
+            { id: "356", name: "India", continent: "Asia", coords: [78.96, 20.59] },
+            { id: "360", name: "Indonesia", continent: "Asia", coords: [113.92, -0.79] },
+            { id: "364", name: "Iran", continent: "Asia", coords: [53.69, 32.43] },
+            { id: "368", name: "Iraq", continent: "Asia", coords: [43.68, 33.22] },
+            { id: "376", name: "Israel", continent: "Asia", coords: [34.85, 31.05] },
+            { id: "392", name: "Japan", continent: "Asia", coords: [138.25, 36.20] },
+            { id: "400", name: "Jordan", continent: "Asia", coords: [36.24, 30.59] },
+            { id: "398", name: "Kazakhstan", continent: "Asia", coords: [66.92, 48.02] },
+            { id: "414", name: "Kuwait", continent: "Asia", coords: [47.48, 29.31] },
+            { id: "417", name: "Kyrgyzstan", continent: "Asia", coords: [74.77, 41.20] },
+            { id: "418", name: "Laos", continent: "Asia", coords: [102.50, 19.86] },
+            { id: "422", name: "Lebanon", continent: "Asia", coords: [35.86, 33.85] },
+            { id: "458", name: "Malaysia", continent: "Asia", coords: [101.98, 4.21] },
+            { id: "462", name: "Maldives", continent: "Asia", coords: [73.22, 3.20] },
+            { id: "496", name: "Mongolia", continent: "Asia", coords: [103.85, 46.86] },
+            { id: "104", name: "Myanmar", continent: "Asia", aliases: ["Burma"], coords: [95.96, 21.92] },
+            { id: "524", name: "Nepal", continent: "Asia", coords: [84.12, 28.39] },
+            { id: "408", name: "North Korea", continent: "Asia", coords: [127.51, 40.34] },
+            { id: "512", name: "Oman", continent: "Asia", coords: [55.98, 21.47] },
+            { id: "586", name: "Pakistan", continent: "Asia", coords: [69.35, 30.38] },
+            { id: "275", name: "Palestine", continent: "Asia", coords: [35.23, 31.95] },
+            { id: "608", name: "Philippines", continent: "Asia", coords: [121.77, 12.88] },
+            { id: "634", name: "Qatar", continent: "Asia", coords: [51.18, 25.35] },
+            { id: "682", name: "Saudi Arabia", continent: "Asia", coords: [45.08, 23.89] },
+            { id: "702", name: "Singapore", continent: "Asia", coords: [103.82, 1.35] },
+            { id: "410", name: "South Korea", continent: "Asia", aliases: ["Korea"], coords: [127.77, 35.91] },
+            { id: "144", name: "Sri Lanka", continent: "Asia", coords: [80.77, 7.87] },
+            { id: "760", name: "Syria", continent: "Asia", coords: [39.00, 34.80] },
+            { id: "762", name: "Tajikistan", continent: "Asia", coords: [71.28, 38.86] },
+            { id: "764", name: "Thailand", continent: "Asia", coords: [100.99, 15.87] },
+            { id: "626", name: "Timor-Leste", continent: "Asia", aliases: ["East Timor"], coords: [125.73, -8.87] },
+            { id: "792", name: "Turkey", continent: "Asia", aliases: ["Türkiye", "Turkiye"], coords: [35.24, 38.96] },
+            { id: "795", name: "Turkmenistan", continent: "Asia", coords: [59.56, 38.97] },
+            { id: "784", name: "United Arab Emirates", continent: "Asia", aliases: ["UAE", "Dubai", "Abu Dhabi"], coords: [53.85, 23.42] },
+            { id: "860", name: "Uzbekistan", continent: "Asia", coords: [64.59, 41.38] },
+            { id: "704", name: "Vietnam", continent: "Asia", coords: [108.28, 14.06] },
+            { id: "887", name: "Yemen", continent: "Asia", coords: [48.52, 15.55] },
+            // Asia Territories/Regions (3)
+            { id: "344", name: "Hong Kong", continent: "Asia", isTerritory: true, territoryTag: "CN", coords: [114.17, 22.32] },
+            { id: "446", name: "Macau", continent: "Asia", aliases: ["Macao"], isTerritory: true, territoryTag: "CN", coords: [113.54, 22.20] },
+            { id: "158", name: "Taiwan", continent: "Asia", isTerritory: true, territoryTag: "TW", coords: [120.96, 23.70] },
+
+            // --- NORTH AMERICA (13: 10 Sovereign + 3 Territories) ---
+            { id: "084", name: "Belize", continent: "North America", coords: [-88.50, 17.19] },
+            { id: "124", name: "Canada", continent: "North America", coords: [-106.35, 56.13] },
+            { id: "188", name: "Costa Rica", continent: "North America", coords: [-83.75, 9.75] },
+            { id: "222", name: "El Salvador", continent: "North America", coords: [-88.90, 13.79] },
+            { id: "320", name: "Guatemala", continent: "North America", coords: [-90.23, 15.78] },
+            { id: "340", name: "Honduras", continent: "North America", coords: [-86.24, 15.20] },
+            { id: "484", name: "Mexico", continent: "North America", coords: [-102.55, 23.63] },
+            { id: "558", name: "Nicaragua", continent: "North America", coords: [-85.21, 12.87] },
+            { id: "591", name: "Panama", continent: "North America", coords: [-80.78, 8.54] },
+            { id: "840", name: "United States", continent: "North America", aliases: ["USA", "US", "America"], coords: [-95.71, 37.09] },
+            // North America Territories (3)
+            { id: "060", name: "Bermuda", continent: "North America", isTerritory: true, territoryTag: "UK", coords: [-64.75, 32.31] },
+            { id: "304", name: "Greenland", continent: "North America", isTerritory: true, territoryTag: "DK", coords: [-42.60, 71.71] },
+            { id: "666", name: "Saint Pierre and Miquelon", continent: "North America", isTerritory: true, territoryTag: "FR", coords: [-56.27, 46.89] },
+
+            // --- CARIBBEAN (30: 13 Sovereign + 17 Territories/Dependencies) ---
+            { id: "028", name: "Antigua and Barbuda", continent: "Caribbean", coords: [-61.80, 17.06] },
+            { id: "044", name: "Bahamas", continent: "Caribbean", aliases: ["The Bahamas"], coords: [-77.40, 25.03] },
+            { id: "052", name: "Barbados", continent: "Caribbean", coords: [-59.54, 13.19] },
+            { id: "192", name: "Cuba", continent: "Caribbean", coords: [-77.78, 21.52] },
+            { id: "212", name: "Dominica", continent: "Caribbean", coords: [-61.37, 15.41] },
+            { id: "214", name: "Dominican Republic", continent: "Caribbean", coords: [-70.16, 18.74] },
+            { id: "308", name: "Grenada", continent: "Caribbean", coords: [-61.68, 12.12] },
+            { id: "332", name: "Haiti", continent: "Caribbean", coords: [-72.29, 18.97] },
+            { id: "388", name: "Jamaica", continent: "Caribbean", coords: [-77.30, 18.11] },
+            { id: "659", name: "Saint Kitts and Nevis", continent: "Caribbean", aliases: ["St. Kitts"], coords: [-62.78, 17.36] },
+            { id: "662", name: "Saint Lucia", continent: "Caribbean", aliases: ["St. Lucia"], coords: [-60.98, 13.91] },
+            { id: "670", name: "Saint Vincent and the Grenadines", continent: "Caribbean", aliases: ["St. Vincent"], coords: [-61.29, 12.98] },
+            { id: "780", name: "Trinidad and Tobago", continent: "Caribbean", coords: [-61.22, 10.69] },
+            // Caribbean Territories (17)
+            { id: "660", name: "Anguilla", continent: "Caribbean", isTerritory: true, territoryTag: "UK", coords: [-63.07, 18.22] },
+            { id: "533", name: "Aruba", continent: "Caribbean", isTerritory: true, territoryTag: "NL", coords: [-69.97, 12.52] },
+            { id: "535-BON", name: "Bonaire", continent: "Caribbean", isTerritory: true, territoryTag: "NL", coords: [-68.26, 12.18] },
+            { id: "092", name: "British Virgin Islands", continent: "Caribbean", aliases: ["BVI"], isTerritory: true, territoryTag: "UK", coords: [-64.64, 18.42] },
+            { id: "136", name: "Cayman Islands", continent: "Caribbean", isTerritory: true, territoryTag: "UK", coords: [-81.25, 19.31] },
+            { id: "531", name: "Curaçao", continent: "Caribbean", aliases: ["Curacao"], isTerritory: true, territoryTag: "NL", coords: [-68.99, 12.17] },
+            { id: "312", name: "Guadeloupe", continent: "Caribbean", isTerritory: true, territoryTag: "FR", coords: [-61.55, 16.27] },
+            { id: "474", name: "Martinique", continent: "Caribbean", isTerritory: true, territoryTag: "FR", coords: [-61.02, 14.64] },
+            { id: "500", name: "Montserrat", continent: "Caribbean", isTerritory: true, territoryTag: "UK", coords: [-62.19, 16.74] },
+            { id: "630", name: "Puerto Rico", continent: "Caribbean", isTerritory: true, territoryTag: "US", coords: [-66.59, 18.22] },
+            { id: "535-SAB", name: "Saba", continent: "Caribbean", isTerritory: true, territoryTag: "NL", coords: [-63.23, 17.63] },
+            { id: "652", name: "Saint Barthélemy", continent: "Caribbean", aliases: ["St. Barts", "St Barts", "Saint Barthelemy"], isTerritory: true, territoryTag: "FR", coords: [-62.83, 17.90] },
+            { id: "663", name: "Saint Martin", continent: "Caribbean", aliases: ["St. Martin"], isTerritory: true, territoryTag: "FR", coords: [-63.05, 18.08] },
+            { id: "535-EUX", name: "Sint Eustatius", continent: "Caribbean", aliases: ["Statia"], isTerritory: true, territoryTag: "NL", coords: [-62.97, 17.49] },
+            { id: "534", name: "Sint Maarten", continent: "Caribbean", aliases: ["St. Maarten"], isTerritory: true, territoryTag: "NL", coords: [-63.06, 18.04] },
+            { id: "796", name: "Turks and Caicos Islands", continent: "Caribbean", isTerritory: true, territoryTag: "UK", coords: [-71.80, 21.69] },
+            { id: "850", name: "U.S. Virgin Islands", continent: "Caribbean", aliases: ["USVI", "St. Thomas", "St. John", "St. Croix"], isTerritory: true, territoryTag: "US", coords: [-64.90, 18.34] },
+
+            // --- SOUTH AMERICA (15: 12 Sovereign + 3 Territories) ---
+            { id: "032", name: "Argentina", continent: "South America", coords: [-63.62, -38.42] },
+            { id: "068", name: "Bolivia", continent: "South America", coords: [-63.59, -16.29] },
+            { id: "076", name: "Brazil", continent: "South America", coords: [-51.93, -14.24] },
+            { id: "152", name: "Chile", continent: "South America", coords: [-71.54, -35.68] },
+            { id: "170", name: "Colombia", continent: "South America", coords: [-74.30, 4.57] },
+            { id: "218", name: "Ecuador", continent: "South America", coords: [-78.18, -1.83] },
+            { id: "328", name: "Guyana", continent: "South America", coords: [-58.93, 4.86] },
+            { id: "600", name: "Paraguay", continent: "South America", coords: [-58.44, -23.44] },
+            { id: "604", name: "Peru", continent: "South America", coords: [-75.02, -9.19] },
+            { id: "740", name: "Suriname", continent: "South America", coords: [-56.03, 3.92] },
+            { id: "858", name: "Uruguay", continent: "South America", coords: [-55.77, -32.52] },
+            { id: "862", name: "Venezuela", continent: "South America", coords: [-66.59, 6.42] },
+            // South America Territories (3)
+            { id: "238", name: "Falkland Islands", continent: "South America", aliases: ["Malvinas"], isTerritory: true, territoryTag: "UK", coords: [-59.52, -51.80] },
+            { id: "254", name: "French Guiana", continent: "South America", isTerritory: true, territoryTag: "FR", coords: [-53.13, 3.93] },
+            { id: "239", name: "South Georgia", continent: "South America", aliases: ["South Georgia and the South Sandwich Islands"], isTerritory: true, territoryTag: "UK", coords: [-36.59, -54.43] },
+
+            // --- OCEANIA (25: 14 Sovereign + 11 Territories) ---
+            { id: "036", name: "Australia", continent: "Oceania", coords: [133.78, -25.27] },
+            { id: "242", name: "Fiji", continent: "Oceania", coords: [179.41, -16.58] },
+            { id: "296", name: "Kiribati", continent: "Oceania", coords: [-168.73, -3.37] },
+            { id: "584", name: "Marshall Islands", continent: "Oceania", coords: [171.18, 7.13] },
+            { id: "583", name: "Micronesia", continent: "Oceania", coords: [150.55, 7.43] },
+            { id: "520", name: "Nauru", continent: "Oceania", coords: [166.93, -0.52] },
+            { id: "554", name: "New Zealand", continent: "Oceania", coords: [174.89, -40.90] },
+            { id: "585", name: "Palau", continent: "Oceania", coords: [134.58, 7.51] },
+            { id: "598", name: "Papua New Guinea", continent: "Oceania", aliases: ["PNG"], coords: [143.96, -6.31] },
+            { id: "882", name: "Samoa", continent: "Oceania", coords: [-172.10, -13.76] },
+            { id: "090", name: "Solomon Islands", continent: "Oceania", coords: [160.16, -9.65] },
+            { id: "776", name: "Tonga", continent: "Oceania", coords: [-175.20, -21.18] },
+            { id: "798", name: "Tuvalu", continent: "Oceania", coords: [177.65, -7.11] },
+            { id: "548", name: "Vanuatu", continent: "Oceania", coords: [166.96, -15.38] },
+            // Oceania Territories (11)
+            { id: "016", name: "American Samoa", continent: "Oceania", isTerritory: true, territoryTag: "US", coords: [-170.13, -14.27] },
+            { id: "184", name: "Cook Islands", continent: "Oceania", isTerritory: true, territoryTag: "NZ", coords: [-159.78, -21.24] },
+            { id: "258", name: "French Polynesia", continent: "Oceania", aliases: ["Tahiti", "Bora Bora"], isTerritory: true, territoryTag: "FR", coords: [-149.41, -17.68] },
+            { id: "316", name: "Guam", continent: "Oceania", isTerritory: true, territoryTag: "US", coords: [144.79, 13.44] },
+            { id: "540", name: "New Caledonia", continent: "Oceania", isTerritory: true, territoryTag: "FR", coords: [165.62, -20.90] },
+            { id: "570", name: "Niue", continent: "Oceania", isTerritory: true, territoryTag: "NZ", coords: [-169.87, -19.05] },
+            { id: "574", name: "Norfolk Island", continent: "Oceania", isTerritory: true, territoryTag: "AU", coords: [167.95, -29.04] },
+            { id: "580", name: "Northern Mariana Islands", continent: "Oceania", aliases: ["Saipan"], isTerritory: true, territoryTag: "US", coords: [145.67, 15.10] },
+            { id: "612", name: "Pitcairn Islands", continent: "Oceania", isTerritory: true, territoryTag: "UK", coords: [-128.33, -24.70] },
+            { id: "772", name: "Tokelau", continent: "Oceania", isTerritory: true, territoryTag: "NZ", coords: [-171.86, -9.20] },
+            { id: "876", name: "Wallis and Futuna", continent: "Oceania", isTerritory: true, territoryTag: "FR", coords: [-176.20, -13.77] },
+
+            // --- ANTARCTICA (1) ---
+            { id: "010", name: "Antarctica", continent: "Antarctica", isTerritory: true, territoryTag: "AQ", coords: [0.0, -82.0] }
+        ].sort((a, b) => a.name.localeCompare(b.name));
+
+        const COUNTRY_BY_ID = new Map(COUNTRIES.map(c => [c.id, c]));
+
+        /**
+         * ============================================================================
+         * 2. FIVE CREATIVE MAP THEMES
+         * ============================================================================
+         */
+        const THEMES = {
+            vintage: {
+                id: "vintage",
+                name: "Vintage Atlas",
+                swatch: ["#f4ecd8", "#b85d3b"],
+                bg: "#f4ecd8",
+                unvisited: "#e6dac0",
+                visited: "#b85d3b",
+                visitedSolid: "#b85d3b",
+                border: "#b9a88a",
+                graticule: "rgba(139, 115, 85, 0.25)",
+                frameStroke: "#8b7355",
+                text: "#4a3728",
+                subtext: "#7c5e44",
+                badgeBg: "rgba(244, 236, 216, 0.92)",
+                badgeBorder: "#8b7355",
+                titleText: "ATLAS OF VISITED LANDS",
+                titleFont: "'Playfair Display', Georgia, serif",
+                showCompass: true,
+                glow: false
+            },
+            neon: {
+                id: "neon",
+                name: "Midnight Neon",
+                swatch: ["#070b19", "#22d3ee"],
+                bg: "#070b19",
+                unvisited: "#131c36",
+                visited: "#22d3ee",
+                visitedSolid: "#22d3ee",
+                border: "#253459",
+                graticule: "rgba(56, 189, 248, 0.12)",
+                frameStroke: "rgba(34, 211, 238, 0.35)",
+                text: "#e0f2fe",
+                subtext: "#38bdf8",
+                badgeBg: "rgba(15, 23, 42, 0.88)",
+                badgeBorder: "rgba(34, 211, 238, 0.55)",
+                titleText: "GLOBAL FOOTPRINT // NEON",
+                titleFont: "'Inter', sans-serif",
+                showCompass: false,
+                glow: true
+            },
+            blueprint: {
+                id: "blueprint",
+                name: "Blueprint",
+                swatch: ["#0f3a6e", "#7dd3fc"],
+                bg: "#0f3a6e",
+                unvisited: "#154885",
+                visited: "url(#blueprint-hatch)",
+                visitedSolid: "#7dd3fc",
+                border: "rgba(224, 242, 254, 0.5)",
+                graticule: "rgba(224, 242, 254, 0.18)",
+                frameStroke: "rgba(224, 242, 254, 0.65)",
+                text: "#f0f9ff",
+                subtext: "#bae6fd",
+                badgeBg: "rgba(15, 58, 110, 0.92)",
+                badgeBorder: "rgba(224, 242, 254, 0.7)",
+                titleText: "FIG 1.0 — WORLD SURVEY",
+                titleFont: "'JetBrains Mono', monospace",
+                showCompass: true,
+                glow: false
+            },
+            watercolor: {
+                id: "watercolor",
+                name: "Watercolor",
+                swatch: ["#faf7f2", "#81b29a"],
+                bg: "#faf7f2",
+                unvisited: "#ebe6dc",
+                visited: "#81b29a",
+                visitedSolid: "#81b29a",
+                visitedByContinent: {
+                    "Europe": "#81b29a",
+                    "Africa": "#e07a5f",
+                    "Asia": "#f2cc8f",
+                    "North America": "#6d9dc5",
+                    "Caribbean": "#2a9d8f",
+                    "South America": "#a8c686",
+                    "Oceania": "#b5838d",
+                    "Antarctica": "#94a3b8"
+                },
+                border: "#d5cec2",
+                graticule: "rgba(148, 163, 184, 0.2)",
+                frameStroke: "#d5cec2",
+                text: "#3d405b",
+                subtext: "#6c757d",
+                badgeBg: "rgba(250, 247, 242, 0.94)",
+                badgeBorder: "#d5cec2",
+                titleText: "My Travel Watercolor",
+                titleFont: "'Playfair Display', Georgia, serif",
+                showCompass: false,
+                glow: false
+            },
+            gold: {
+                id: "gold",
+                name: "Minimalist Gold",
+                swatch: ["#111214", "#d4af37"],
+                bg: "#111214",
+                unvisited: "#1e2024",
+                visited: "#d4af37",
+                visitedSolid: "#d4af37",
+                border: "#2e3138",
+                graticule: "rgba(212, 175, 55, 0.1)",
+                frameStroke: "rgba(212, 175, 55, 0.4)",
+                text: "#f5e6b3",
+                subtext: "#c9a227",
+                badgeBg: "rgba(17, 18, 20, 0.92)",
+                badgeBorder: "rgba(212, 175, 55, 0.55)",
+                titleText: "WORLD COLLECTION",
+                titleFont: "'Playfair Display', Georgia, serif",
+                showCompass: false,
+                glow: false
+            }
+        };
+
+        /**
+         * ============================================================================
+         * 3. APPLICATION STATE & LOCALSTORAGE PERSISTENCE
+         * ============================================================================
+         */
+        const STORAGE_KEY = "atlasmark_state_v1";
+
+        const state = {
+            visited: new Set(),
+            theme: "vintage",
+            searchQuery: "",
+            selectedContinent: "All",
+            viewMode: "all", // "all" | "visited"
+            showMapBadge: true,
+            geoFeatures: [],
+            renderedMapIds: new Set()
+        };
+
+        // D3 Map Globals
+        const SVG_WIDTH = 1100;
+        const SVG_HEIGHT = 640;
+        let svg, gZoom, projection, pathGenerator, zoomBehavior;
+
+        function loadStateFromStorage() {
+            try {
+                const raw = window.localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed.visited)) {
+                    state.visited = new Set(parsed.visited.filter(id => COUNTRY_BY_ID.has(id)));
+                }
+                if (typeof parsed.theme === "string" && THEMES[parsed.theme]) {
+                    state.theme = parsed.theme;
+                }
+                if (typeof parsed.showMapBadge === "boolean") {
+                    state.showMapBadge = parsed.showMapBadge;
+                }
+            } catch (err) {
+                console.warn("Local storage unavailable or unreadable:", err);
+            }
+        }
+
+        function saveStateToStorage() {
+            try {
+                const payload = {
+                    version: 1,
+                    visited: Array.from(state.visited),
+                    theme: state.theme,
+                    showMapBadge: state.showMapBadge,
+                    updatedAt: new Date().toISOString()
+                };
+                window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+                flashSaveStatus();
+            } catch (err) {
+                console.warn("Could not save to local storage:", err);
+            }
+        }
+
+        function flashSaveStatus() {
+            const pill = document.getElementById("save-status-pill");
+            if (!pill) return;
+            pill.classList.remove("bg-emerald-50", "text-emerald-700");
+            pill.classList.add("bg-emerald-500", "text-white", "scale-105");
+            clearTimeout(window._savePillTimer);
+            window._savePillTimer = setTimeout(() => {
+                pill.classList.remove("bg-emerald-500", "text-white", "scale-105");
+                pill.classList.add("bg-emerald-50", "text-emerald-700");
+            }, 650);
+        }
+
+        function exportSelectionsJSON() {
+            try {
+                const payload = {
+                    app: "AtlasMark",
+                    version: 1,
+                    exportedAt: new Date().toISOString(),
+                    theme: state.theme,
+                    showMapBadge: state.showMapBadge,
+                    visited: Array.from(state.visited)
+                };
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = "atlasmark-selections.json";
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+                showToast(`Exported ${state.visited.size} destinations to atlasmark-selections.json`);
+            } catch (err) {
+                console.error("JSON Export error:", err);
+                showToast("Could not export selections.");
+            }
+        }
+
+        function importSelectionsJSON(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    if (!parsed || !Array.isArray(parsed.visited)) {
+                        showToast("Invalid backup file format.");
+                        return;
+                    }
+                    const validIds = parsed.visited.filter(id => COUNTRY_BY_ID.has(id));
+                    state.visited = new Set(validIds);
+                    if (typeof parsed.theme === "string" && THEMES[parsed.theme]) {
+                        state.theme = parsed.theme;
+                    }
+                    if (typeof parsed.showMapBadge === "boolean") {
+                        state.showMapBadge = parsed.showMapBadge;
+                        document.getElementById("toggle-map-badge").checked = state.showMapBadge;
+                    }
+                    saveStateToStorage();
+                    renderThemeSwitcher();
+                    applyMapTheme();
+                    syncAllViews();
+                    showToast(`Imported ${state.visited.size} destinations and saved locally.`);
+                } catch (err) {
+                    console.error("JSON Import error:", err);
+                    showToast("Failed to read JSON file. Please check the file.");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        /**
+         * ============================================================================
+         * 4. INITIALIZATION & TOAST
+         * ============================================================================
+         */
+        document.addEventListener("DOMContentLoaded", () => {
+            loadStateFromStorage();
+            document.getElementById("toggle-map-badge").checked = state.showMapBadge;
+            renderThemeSwitcher();
+            renderContinentPills();
+            renderCountryList();
+            updateStats();
+            bindUIEvents();
+            initWorldMap();
+        });
+
+        function showToast(msg, options = {}) {
+            const toast = document.getElementById("toast");
+            const toastMsg = document.getElementById("toast-message");
+            const undoBtn = document.getElementById("toast-undo-btn");
+
+            toastMsg.textContent = msg;
+            toast.classList.remove("hidden");
+
+            if (typeof options.onUndo === "function") {
+                undoBtn.classList.remove("hidden");
+                undoBtn.onclick = () => {
+                    clearTimeout(window._toastTimer);
+                    toast.classList.add("hidden");
+                    undoBtn.classList.add("hidden");
+                    options.onUndo();
+                };
+            } else {
+                undoBtn.classList.add("hidden");
+                undoBtn.onclick = null;
+            }
+
+            clearTimeout(window._toastTimer);
+            const duration = options.duration || 2600;
+            window._toastTimer = setTimeout(() => {
+                toast.classList.add("hidden");
+                undoBtn.classList.add("hidden");
+            }, duration);
+        }
+
+        /**
+         * ============================================================================
+         * 5. SIDEBAR & UI CONTROLS
+         * ============================================================================
+         */
+        function renderThemeSwitcher() {
+            const container = document.getElementById("theme-switcher");
+            container.innerHTML = "";
+            Object.values(THEMES).forEach(t => {
+                const isActive = state.theme === t.id;
+                const btn = document.createElement("button");
+                btn.className = `flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
+                    isActive
+                        ? "border-slate-900 bg-slate-900 text-white shadow-sm ring-2 ring-slate-900/10"
+                        : "border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700"
+                }`;
+                btn.innerHTML = `
+                    <div class="flex -space-x-1 shrink-0">
+                        <span class="w-4 h-4 rounded-full border border-black/15" style="background:${t.swatch[0]}"></span>
+                        <span class="w-4 h-4 rounded-full border border-black/15" style="background:${t.swatch[1]}"></span>
+                    </div>
+                    <span class="text-xs font-semibold truncate">${t.name}</span>
+                `;
+                btn.addEventListener("click", () => {
+                    state.theme = t.id;
+                    saveStateToStorage();
+                    renderThemeSwitcher();
+                    applyMapTheme();
+                });
+                container.appendChild(btn);
+            });
+        }
+
+        function renderContinentPills() {
+            const container = document.getElementById("continent-pills");
+            container.innerHTML = "";
+            const allOptions = ["All", ...CONTINENTS];
+            allOptions.forEach(cont => {
+                const isActive = state.selectedContinent === cont;
+                const count = cont === "All"
+                    ? COUNTRIES.length
+                    : COUNTRIES.filter(c => c.continent === cont).length;
+                const btn = document.createElement("button");
+                btn.className = `px-2 py-1 rounded-full text-[11px] font-medium transition-all ${
+                    isActive
+                        ? (cont === "Caribbean" ? "bg-cyan-600 text-white shadow-sm" : "bg-slate-900 text-white shadow-sm")
+                        : (cont === "Caribbean" ? "bg-cyan-50 text-cyan-800 hover:bg-cyan-100 border border-cyan-200/70" : "bg-slate-100 text-slate-600 hover:bg-slate-200")
+                }`;
+                const shortName = cont === "North America" ? "N. America" : cont === "South America" ? "S. America" : cont;
+                btn.textContent = `${shortName} (${count})`;
+                btn.addEventListener("click", () => {
+                    state.selectedContinent = cont;
+                    renderContinentPills();
+                    renderCountryList();
+                });
+                container.appendChild(btn);
+            });
+        }
+
+        function renderCountryList() {
+            const container = document.getElementById("country-list");
+            const query = state.searchQuery.trim().toLowerCase();
+
+            const filtered = COUNTRIES.filter(c => {
+                if (state.selectedContinent !== "All" && c.continent !== state.selectedContinent) {
+                    return false;
+                }
+                if (state.viewMode === "visited" && !state.visited.has(c.id)) return false;
+                if (query) {
+                    const nameMatch = c.name.toLowerCase().includes(query);
+                    const aliasMatch = c.aliases && c.aliases.some(a => a.toLowerCase().includes(query));
+                    const tagMatch = c.territoryTag && c.territoryTag.toLowerCase() === query;
+                    if (!nameMatch && !aliasMatch && !tagMatch) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="py-10 px-4 text-center text-slate-400 text-xs">
+                        ${state.viewMode === "visited" && state.visited.size === 0
+                            ? "No destinations selected yet. Click a country or island on the map or switch to 'All Places'."
+                            : "No matching destinations found."}
+                    </div>
+                `;
+                return;
+            }
+
+            const fragment = document.createDocumentFragment();
+            filtered.forEach(c => {
+                const isVisited = state.visited.has(c.id);
+                const row = document.createElement("label");
+                row.className = `flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer transition-colors ${
+                    isVisited ? "bg-indigo-50/70 hover:bg-indigo-50" : "hover:bg-slate-50"
+                }`;
+                const tagHtml = c.territoryTag
+                    ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100/80 text-amber-800 shrink-0">${c.territoryTag}</span>`
+                    : "";
+                const regionLabel = c.continent === "North America"
+                    ? "N. America"
+                    : c.continent === "South America" ? "S. America" : c.continent;
+
+                row.innerHTML = `
+                    <div class="flex items-center gap-2 min-w-0">
+                        <input type="checkbox" ${isVisited ? "checked" : ""} class="w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900 cursor-pointer shrink-0">
+                        <span class="text-sm truncate ${isVisited ? "font-semibold text-slate-900" : "text-slate-700"}">${c.name}</span>
+                        ${tagHtml}
+                    </div>
+                    <span class="text-[10px] font-medium px-2 py-0.5 rounded-md ${c.continent === "Caribbean" ? "bg-cyan-50 text-cyan-700" : "bg-slate-100 text-slate-500"} shrink-0 ml-2">
+                        ${regionLabel}
+                    </span>
+                `;
+                const checkbox = row.querySelector("input");
+                checkbox.addEventListener("change", () => toggleCountry(c.id));
+                fragment.appendChild(row);
+            });
+
+            container.innerHTML = "";
+            container.appendChild(fragment);
+        }
+
+        function bindUIEvents() {
+            // Search input
+            document.getElementById("country-search").addEventListener("input", (e) => {
+                state.searchQuery = e.target.value;
+                renderCountryList();
+            });
+
+            // View mode toggles
+            const btnAll = document.getElementById("toggle-view-all");
+            const btnVisited = document.getElementById("toggle-view-visited");
+
+            btnAll.addEventListener("click", () => {
+                state.viewMode = "all";
+                btnAll.className = "flex-1 text-xs font-semibold py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition-all";
+                btnVisited.className = "flex-1 text-xs font-medium py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition-all";
+                renderCountryList();
+            });
+
+            btnVisited.addEventListener("click", () => {
+                state.viewMode = "visited";
+                btnVisited.className = "flex-1 text-xs font-semibold py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition-all";
+                btnAll.className = "flex-1 text-xs font-medium py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition-all";
+                renderCountryList();
+            });
+
+            // Clear all button (with 6-second Undo)
+            document.getElementById("btn-clear-all").addEventListener("click", () => {
+                if (state.visited.size === 0) return;
+                const previousVisited = Array.from(state.visited);
+                state.visited.clear();
+                saveStateToStorage();
+                syncAllViews();
+                showToast(`Cleared ${previousVisited.length} selected destinations.`, {
+                    duration: 6000,
+                    onUndo: () => {
+                        state.visited = new Set(previousVisited);
+                        saveStateToStorage();
+                        syncAllViews();
+                        showToast(`Restored ${previousVisited.length} destinations.`);
+                    }
+                });
+            });
+
+            // Export / Import JSON List buttons
+            document.getElementById("btn-export-json").addEventListener("click", exportSelectionsJSON);
+            const importInput = document.getElementById("import-json-input");
+            document.getElementById("btn-import-json").addEventListener("click", () => {
+                importInput.value = "";
+                importInput.click();
+            });
+            importInput.addEventListener("change", (e) => {
+                if (e.target.files && e.target.files[0]) {
+                    importSelectionsJSON(e.target.files[0]);
+                }
+            });
+
+            // Toggle embedded stats badge on map
+            document.getElementById("toggle-map-badge").addEventListener("change", (e) => {
+                state.showMapBadge = e.target.checked;
+                saveStateToStorage();
+                updateMapOverlayText();
+            });
+
+            // Download PNG button
+            document.getElementById("btn-download-png").addEventListener("click", exportMapToPNG);
+        }
+
+        /**
+         * ============================================================================
+         * 6. TWO-WAY SELECTION & LIVE NUMERICAL STATS
+         * ============================================================================
+         */
+        function toggleCountry(id) {
+            if (!COUNTRY_BY_ID.has(id)) return;
+            if (state.visited.has(id)) {
+                state.visited.delete(id);
+            } else {
+                state.visited.add(id);
+            }
+            saveStateToStorage();
+            syncAllViews();
+        }
+
+        function syncAllViews() {
+            renderCountryList();
+            updateStats();
+            updateMapFills();
+            updateMapOverlayText();
+        }
+
+        function updateStats() {
+            const totalVisited = state.visited.size;
+            const totalDestinations = COUNTRIES.length; // 245
+            const totalPercent = ((totalVisited / totalDestinations) * 100).toFixed(1);
+
+            const sovereignList = COUNTRIES.filter(c => !c.isTerritory);
+            const sovereignVisited = sovereignList.filter(c => state.visited.has(c.id)).length;
+            const sovereignPercent = ((sovereignVisited / sovereignList.length) * 100).toFixed(1);
+
+            const europeList = COUNTRIES.filter(c => c.continent === "Europe");
+            const europeVisited = europeList.filter(c => state.visited.has(c.id)).length;
+
+            const caribbeanList = COUNTRIES.filter(c => c.continent === "Caribbean");
+            const caribbeanVisited = caribbeanList.filter(c => state.visited.has(c.id)).length;
+            const caribbeanPercent = ((caribbeanVisited / caribbeanList.length) * 100).toFixed(1);
+
+            const contTotals = {};
+            const contVisited = {};
+            CONTINENTS.forEach(c => {
+                contTotals[c] = 0;
+                contVisited[c] = 0;
+            });
+
+            COUNTRIES.forEach(c => {
+                contTotals[c.continent]++;
+                if (state.visited.has(c.id)) {
+                    contVisited[c.continent]++;
+                }
+            });
+
+            const visitedRegionsCount = CONTINENTS.filter(c => contVisited[c] > 0).length;
+
+            document.getElementById("sidebar-count").textContent = totalVisited;
+            document.getElementById("stat-total").textContent = totalVisited;
+            document.getElementById("stat-percent").textContent = `${totalPercent}% of world`;
+            document.getElementById("stat-countries").textContent = sovereignVisited;
+            document.getElementById("stat-countries-pct").textContent = `${sovereignPercent}% sovereign`;
+            document.getElementById("stat-europe").textContent = europeVisited;
+            document.getElementById("stat-caribbean").textContent = caribbeanVisited;
+            document.getElementById("stat-caribbean-pct").textContent = `${caribbeanPercent}% Caribbean`;
+            document.getElementById("stat-continents").textContent = visitedRegionsCount;
+
+            const breakdownEl = document.getElementById("continent-breakdown");
+            breakdownEl.innerHTML = "";
+
+            CONTINENTS.forEach(cont => {
+                const v = contVisited[cont];
+                const t = contTotals[cont];
+                const pct = t > 0 ? Math.round((v / t) * 100) : 0;
+                const accent = cont === "Caribbean" ? "bg-cyan-600" : cont === "Europe" ? "bg-indigo-600" : "bg-slate-900";
+                const card = document.createElement("div");
+                card.className = "p-3 rounded-xl bg-slate-50 border border-slate-100";
+                card.innerHTML = `
+                    <div class="flex items-center justify-between text-xs mb-1.5">
+                        <span class="font-semibold text-slate-700">${cont}</span>
+                        <span class="font-medium text-slate-500"><strong class="text-slate-900">${v}</strong> / ${t} (${pct}%)</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                        <div class="h-full ${accent} rounded-full transition-all duration-300" style="width: ${pct}%"></div>
+                    </div>
+                `;
+                breakdownEl.appendChild(card);
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 7. D3.JS WORLD MAP RENDERING & INTERACTIVITY
+         * ============================================================================
+         */
+        async function initWorldMap() {
+            try {
+                svg = d3.select("#world-map-svg");
+                svg.selectAll("*").remove();
+
+                const defs = svg.append("defs");
+
+                // Neon Glow Filter
+                const glowFilter = defs.append("filter")
+                    .attr("id", "neon-glow")
+                    .attr("x", "-30%").attr("y", "-30%")
+                    .attr("width", "160%").attr("height", "160%");
+                glowFilter.append("feGaussianBlur")
+                    .attr("stdDeviation", "3")
+                    .attr("result", "coloredBlur");
+                const feMerge = glowFilter.append("feMerge");
+                feMerge.append("feMergeNode").attr("in", "coloredBlur");
+                feMerge.append("feMergeNode").attr("in", "SourceGraphic");
+
+                // Blueprint Hatch Pattern
+                const hatch = defs.append("pattern")
+                    .attr("id", "blueprint-hatch")
+                    .attr("width", 6)
+                    .attr("height", 6)
+                    .attr("patternTransform", "rotate(45 0 0)")
+                    .attr("patternUnits", "userSpaceOnUse");
+                hatch.append("rect")
+                    .attr("width", 6).attr("height", 6)
+                    .attr("fill", "#38bdf8").attr("fill-opacity", "0.35");
+                hatch.append("line")
+                    .attr("x1", 0).attr("y1", 0).attr("x2", 0).attr("y2", 6)
+                    .attr("stroke", "#e0f2fe").attr("stroke-width", "1.5");
+
+                // Background Rect
+                svg.append("rect")
+                    .attr("id", "svg-bg-rect")
+                    .attr("width", SVG_WIDTH)
+                    .attr("height", SVG_HEIGHT)
+                    .attr("fill", THEMES[state.theme].bg);
+
+                // Zoomable Map Layer
+                gZoom = svg.append("g").attr("id", "map-zoom-layer");
+
+                // Natural Earth Projection
+                projection = d3.geoNaturalEarth1()
+                    .scale(190)
+                    .translate([SVG_WIDTH / 2, SVG_HEIGHT / 2 + 10]);
+
+                pathGenerator = d3.geoPath().projection(projection);
+
+                // Graticule Layer
+                const graticule = d3.geoGraticule10();
+                gZoom.append("path")
+                    .datum(graticule)
+                    .attr("id", "map-graticule")
+                    .attr("d", pathGenerator)
+                    .attr("fill", "none")
+                    .attr("stroke-width", 0.6);
+
+                // Fetch World Atlas TopoJSON
+                const worldData = await d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json");
+                state.geoFeatures = topojson.feature(worldData, worldData.objects.countries).features;
+
+                state.geoFeatures.forEach(f => {
+                    const idStr = String(f.id).padStart(3, "0");
+                    state.renderedMapIds.add(idStr);
+                });
+
+                // Countries Layer
+                const gCountries = gZoom.append("g").attr("id", "countries-layer");
+                gCountries.selectAll("path")
+                    .data(state.geoFeatures)
+                    .enter()
+                    .append("path")
+                    .attr("class", "country-path")
+                    .attr("d", pathGenerator)
+                    .attr("stroke-width", 0.65)
+                    .on("click", (event, d) => {
+                        const idStr = String(d.id).padStart(3, "0");
+                        if (COUNTRY_BY_ID.has(idStr)) {
+                            toggleCountry(idStr);
+                        }
+                    })
+                    .on("mousemove", (event, d) => {
+                        const idStr = String(d.id).padStart(3, "0");
+                        const info = COUNTRY_BY_ID.get(idStr);
+                        if (info) {
+                            showTooltip(event, info);
+                        } else {
+                            hideTooltip();
+                        }
+                    })
+                    .on("mouseleave", hideTooltip);
+
+                // Microstates / Small Island Nations Pins Layer
+                const microstates = COUNTRIES.filter(c => !state.renderedMapIds.has(c.id) && c.coords);
+                const gPins = gZoom.append("g").attr("id", "microstates-layer");
+                gPins.selectAll("circle")
+                    .data(microstates)
+                    .enter()
+                    .append("circle")
+                    .attr("class", "microstate-pin")
+                    .attr("cx", d => projection(d.coords)[0])
+                    .attr("cy", d => projection(d.coords)[1])
+                    .attr("r", 3.2)
+                    .attr("stroke-width", 0.8)
+                    .on("click", (event, d) => toggleCountry(d.id))
+                    .on("mousemove", (event, d) => showTooltip(event, d))
+                    .on("mouseleave", hideTooltip);
+
+                // Decorative Frame & Overlays Layer (Non-zooming)
+                const gOverlay = svg.append("g").attr("id", "map-overlay-layer").style("pointer-events", "none");
+
+                gOverlay.append("rect")
+                    .attr("id", "map-frame-rect")
+                    .attr("x", 16).attr("y", 16)
+                    .attr("width", SVG_WIDTH - 32).attr("height", SVG_HEIGHT - 32)
+                    .attr("rx", 8)
+                    .attr("fill", "none")
+                    .attr("stroke-width", 1.2);
+
+                gOverlay.append("text")
+                    .attr("id", "map-title-text")
+                    .attr("x", 36).attr("y", 48)
+                    .attr("font-size", "16px")
+                    .attr("font-weight", "700")
+                    .attr("letter-spacing", "1.5px");
+
+                const compass = gOverlay.append("g")
+                    .attr("id", "map-compass")
+                    .attr("transform", `translate(56, ${SVG_HEIGHT - 64})`);
+                compass.append("circle").attr("r", 18).attr("fill", "none").attr("stroke-width", 1);
+                compass.append("path").attr("d", "M0,-14 L4,0 L0,14 L-4,0 Z");
+                compass.append("text").attr("y", -22).attr("text-anchor", "middle").attr("font-size", "9px").attr("font-weight", "700").text("N");
+
+                const statsBadge = gOverlay.append("g")
+                    .attr("id", "map-stats-badge")
+                    .attr("transform", `translate(${SVG_WIDTH / 2 - 230}, ${SVG_HEIGHT - 64})`);
+
+                statsBadge.append("rect")
+                    .attr("id", "badge-bg")
+                    .attr("width", 460).attr("height", 34)
+                    .attr("rx", 17)
+                    .attr("stroke-width", 1);
+
+                statsBadge.append("text")
+                    .attr("id", "badge-text")
+                    .attr("x", 230).attr("y", 21)
+                    .attr("text-anchor", "middle")
+                    .attr("font-size", "12px")
+                    .attr("font-weight", "600");
+
+                // D3 Zoom & Pan up to 16x
+                zoomBehavior = d3.zoom()
+                    .scaleExtent([1, 16])
+                    .translateExtent([[0, 0], [SVG_WIDTH, SVG_HEIGHT]])
+                    .on("zoom", (event) => {
+                        gZoom.attr("transform", event.transform);
+                        const k = event.transform.k;
+                        gZoom.selectAll(".microstate-pin")
+                            .attr("r", Math.max(0.65, 3.2 / Math.pow(k, 0.72)))
+                            .attr("stroke-width", Math.max(0.2, 0.8 / Math.sqrt(k)));
+                        gZoom.selectAll(".country-path")
+                            .attr("stroke-width", Math.max(0.15, 0.65 / Math.sqrt(k)));
+                    });
+
+                svg.call(zoomBehavior);
+
+                function zoomToRegion(lon, lat, scale) {
+                    const [cx, cy] = projection([lon, lat]);
+                    const tx = SVG_WIDTH / 2 - scale * cx;
+                    const ty = SVG_HEIGHT / 2 - scale * cy;
+                    svg.transition()
+                        .duration(650)
+                        .call(zoomBehavior.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
+                }
+
+                document.getElementById("zoom-in").addEventListener("click", () => {
+                    svg.transition().duration(300).call(zoomBehavior.scaleBy, 1.6);
+                });
+                document.getElementById("zoom-out").addEventListener("click", () => {
+                    svg.transition().duration(300).call(zoomBehavior.scaleBy, 0.625);
+                });
+                document.getElementById("zoom-world").addEventListener("click", () => {
+                    svg.transition().duration(450).call(zoomBehavior.transform, d3.zoomIdentity);
+                });
+                document.getElementById("zoom-europe").addEventListener("click", () => {
+                    zoomToRegion(12.0, 52.0, 3.8);
+                });
+                document.getElementById("zoom-caribbean").addEventListener("click", () => {
+                    zoomToRegion(-68.5, 17.5, 6.8);
+                });
+                document.getElementById("zoom-oceania").addEventListener("click", () => {
+                    zoomToRegion(152.0, -20.0, 2.8);
+                });
+
+                applyMapTheme();
+                updateMapOverlayText();
+                document.getElementById("map-loading").classList.add("hidden");
+
+            } catch (err) {
+                console.error("Failed to load world map:", err);
+                document.getElementById("map-loading").innerHTML = `
+                    <p class="text-sm font-semibold text-rose-600">Unable to load map data.</p>
+                    <p class="text-xs text-slate-500 mt-1">Please check your internet connection and refresh.</p>
+                `;
+            }
+        }
+
+        function getCountryFill(countryId) {
+            const theme = THEMES[state.theme];
+            const isVisited = state.visited.has(countryId);
+            if (!isVisited) return theme.unvisited;
+
+            if (state.theme === "watercolor") {
+                const info = COUNTRY_BY_ID.get(countryId);
+                return info ? theme.visitedByContinent[info.continent] : "#81b29a";
+            }
+            return theme.visited;
+        }
+
+        function applyMapTheme() {
+            const theme = THEMES[state.theme];
+            if (!svg) return;
+
+            document.getElementById("map-stage").style.backgroundColor = theme.bg;
+            svg.select("#svg-bg-rect").attr("fill", theme.bg);
+            svg.select("#map-graticule").attr("stroke", theme.graticule);
+            svg.select("#map-frame-rect").attr("stroke", theme.frameStroke);
+
+            svg.select("#map-title-text")
+                .text(theme.titleText)
+                .attr("fill", theme.text)
+                .style("font-family", theme.titleFont);
+
+            const compass = svg.select("#map-compass");
+            compass.style("display", theme.showCompass ? "block" : "none");
+            compass.select("circle").attr("stroke", theme.subtext);
+            compass.select("path").attr("fill", theme.subtext);
+            compass.select("text").attr("fill", theme.text);
+
+            svg.select("#badge-bg")
+                .attr("fill", theme.badgeBg)
+                .attr("stroke", theme.badgeBorder);
+            svg.select("#badge-text")
+                .attr("fill", theme.text)
+                .style("font-family", theme.id === "blueprint" ? "'JetBrains Mono', monospace" : "'Inter', sans-serif");
+
+            updateMapFills();
+        }
+
+        function updateMapFills() {
+            if (!svg) return;
+            const theme = THEMES[state.theme];
+
+            svg.selectAll(".country-path")
+                .attr("fill", d => {
+                    const idStr = String(d.id).padStart(3, "0");
+                    return getCountryFill(idStr);
+                })
+                .attr("stroke", theme.border)
+                .attr("filter", d => {
+                    const idStr = String(d.id).padStart(3, "0");
+                    return (theme.glow && state.visited.has(idStr)) ? "url(#neon-glow)" : null;
+                });
+
+            svg.selectAll(".microstate-pin")
+                .attr("fill", d => {
+                    if (!state.visited.has(d.id)) return theme.unvisited;
+                    return theme.visitedSolid || getCountryFill(d.id);
+                })
+                .attr("stroke", theme.border)
+                .attr("filter", d => (theme.glow && state.visited.has(d.id)) ? "url(#neon-glow)" : null);
+        }
+
+        function updateMapOverlayText() {
+            if (!svg) return;
+            const badge = svg.select("#map-stats-badge");
+            badge.style("display", state.showMapBadge ? "block" : "none");
+
+            const count = state.visited.size;
+            const pct = ((count / COUNTRIES.length) * 100).toFixed(1);
+            const sovereignCount = COUNTRIES.filter(c => !c.isTerritory && state.visited.has(c.id)).length;
+            const contSet = new Set();
+            state.visited.forEach(id => {
+                const c = COUNTRY_BY_ID.get(id);
+                if (c) contSet.add(c.continent);
+            });
+
+            svg.select("#badge-text")
+                .text(`${count} / 245 Places (${pct}%)  •  ${sovereignCount} / 195 Countries  •  ${contSet.size} / 8 Regions`);
+        }
+
+        /**
+         * ============================================================================
+         * 8. TOOLTIP HELPERS
+         * ============================================================================
+         */
+        function showTooltip(event, country) {
+            const tooltip = document.getElementById("map-tooltip");
+            const isVisited = state.visited.has(country.id);
+
+            document.getElementById("tooltip-name").textContent = country.territoryTag
+                ? `${country.name} (${country.territoryTag})`
+                : country.name;
+            document.getElementById("tooltip-continent").textContent = country.continent;
+            const statusEl = document.getElementById("tooltip-status");
+            statusEl.textContent = isVisited ? "Visited ✓" : "Not Visited";
+            statusEl.className = isVisited ? "font-semibold text-emerald-400" : "font-medium text-slate-400";
+
+            tooltip.classList.remove("hidden");
+            const pad = 14;
+            let left = event.clientX + pad;
+            let top = event.clientY + pad;
+
+            const rect = tooltip.getBoundingClientRect();
+            if (left + rect.width > window.innerWidth - 10) {
+                left = event.clientX - rect.width - pad;
+            }
+            if (top + rect.height > window.innerHeight - 10) {
+                top = event.clientY - rect.height - pad;
+            }
+
+            tooltip.style.left = `${left}px`;
+            tooltip.style.top = `${top}px`;
+        }
+
+        function hideTooltip() {
+            document.getElementById("map-tooltip").classList.add("hidden");
+        }
+
+        /**
+         * ============================================================================
+         * 9. EXPORT MAP TO PNG
+         * ============================================================================
+         */
+        function exportMapToPNG() {
+            try {
+                const svgEl = document.getElementById("world-map-svg");
+                const serializer = new XMLSerializer();
+                let source = serializer.serializeToString(svgEl);
+
+                if (!source.match(/^<svg[^>]+xmlns="http\:\/\/www\.w3\.org\/2000\/svg"/)) {
+                    source = source.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
+                }
+                if (!source.match(/^<svg[^>]+"http\:\/\/www\.w3\.org\/1999\/xlink"/)) {
+                    source = source.replace(/^<svg/, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
+                }
+
+                const svgBlob = new Blob([source], { type: "image/svg+xml;charset=utf-8" });
+                const url = URL.createObjectURL(svgBlob);
+
+                const img = new Image();
+                img.onload = () => {
+                    const scale = 2;
+                    const canvas = document.createElement("canvas");
+                    canvas.width = SVG_WIDTH * scale;
+                    canvas.height = SVG_HEIGHT * scale;
+                    const ctx = canvas.getContext("2d");
+
+                    ctx.fillStyle = THEMES[state.theme].bg;
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    URL.revokeObjectURL(url);
+
+                    const pngUrl = canvas.toDataURL("image/png");
+                    const link = document.createElement("a");
+                    link.download = `atlasmark-${state.theme}-map.png`;
+                    link.href = pngUrl;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    showToast(`Exported ${THEMES[state.theme].name} map as PNG!`);
+                };
+                img.onerror = () => {
+                    URL.revokeObjectURL(url);
+                    showToast("Could not export PNG. Please try again.");
+                };
+                img.src = url;
+            } catch (err) {
+                console.error("PNG Export error:", err);
+                showToast("Export failed. Please try again.");
+            }
+        }
+    </script>
+</body>
+</html>
