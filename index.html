@@ -1627,6 +1627,84 @@
                 showToast("Export failed. Please try again.");
             }
         }
+        document.getElementById("shareMapBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("shareMapBtn");
+    const originalText = btn.textContent;
+    btn.textContent = "Preparing...";
+    btn.disabled = true;
+
+    try {
+        const visitedCount = (typeof state !== "undefined" && state.visited) ? state.visited.size : 0;
+        const totalCount = 245;
+        const pct = ((visitedCount / totalCount) * 100).toFixed(1);
+        const shareText = `I've visited ${visitedCount} / ${totalCount} destinations (${pct}% of the world)! Mapped with AtlasMark: https://chemnteach.github.io/atlasmark/`;
+
+        // Render the current SVG map to a PNG blob
+        const svgEl = document.querySelector("#mapContainer svg") || document.querySelector("svg");
+        const serializer = new XMLSerializer();
+        let svgStr = serializer.serializeToString(svgEl);
+        if (!svgStr.includes('xmlns="http://www.w3.org/2000/svg"')) {
+            svgStr = svgStr.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+        }
+
+        const svgBlob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+        const url = URL.createObjectURL(svgBlob);
+        const img = new Image();
+
+        await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = reject;
+            img.src = url;
+        });
+
+        const canvas = document.createElement("canvas");
+        const rect = svgEl.getBoundingClientRect();
+        canvas.width = Math.max(rect.width * 2, 1600);
+        canvas.height = Math.max(rect.height * 2, 900);
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = getComputedStyle(svgEl).backgroundColor || "#0f172a";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+
+        const pngBlob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+        const file = new File([pngBlob], "atlasmark-map.png", { type: "image/png" });
+
+        // 1. Mobile / supported browsers: native share sheet with PNG + caption
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+                title: "My AtlasMark Travel Map",
+                text: shareText,
+                files: [file]
+            });
+        } else if (navigator.share) {
+            await navigator.share({
+                title: "My AtlasMark Travel Map",
+                text: shareText,
+                url: "https://chemnteach.github.io/atlasmark/"
+            });
+        } else {
+            // 2. Desktop fallback: copy PNG to clipboard (or caption if blocked)
+            try {
+                await navigator.clipboard.write([
+                    new ClipboardItem({ "image/png": pngBlob })
+                ]);
+                alert("Map image copied to clipboard! Paste it directly into Facebook, X, or LinkedIn.\n\nSuggested caption:\n" + shareText);
+            } catch {
+                await navigator.clipboard.writeText(shareText);
+                alert("Caption copied to clipboard! Use Download Map (PNG) to attach your image.");
+            }
+        }
+    } catch (err) {
+        if (err.name !== "AbortError") {
+            console.error("Share failed:", err);
+            alert("Could not open share sheet. Use Download Map (PNG) to save and share your map.");
+        }
+    } finally {
+        btn.textContent = originalText;
+        btn.disabled = false;
+    }
+});
     </script>
 </body>
 </html>
