@@ -1628,83 +1628,139 @@
             }
         }
         document.getElementById("shareMapBtn")?.addEventListener("click", async () => {
-    const btn = document.getElementById("shareMapBtn");
-    const originalText = btn.textContent;
-    btn.textContent = "Preparing...";
-    btn.disabled = true;
-
-    try {
-        const visitedCount = (typeof state !== "undefined" && state.visited) ? state.visited.size : 0;
-        const totalCount = 245;
-        const pct = ((visitedCount / totalCount) * 100).toFixed(1);
-        const shareText = `I've visited ${visitedCount} / ${totalCount} destinations (${pct}% of the world)! Mapped with AtlasMark: https://chemnteach.github.io/atlasmark/`;
-
-        // Render the current SVG map to a PNG blob
-        const svgEl = document.querySelector("#mapContainer svg") || document.querySelector("svg");
-        const serializer = new XMLSerializer();
-        let svgStr = serializer.serializeToString(svgEl);
-        if (!svgStr.includes('xmlns="http://www.w3.org/2000/svg"')) {
-            svgStr = svgStr.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
-        }
-
-        const svgBlob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
-        const url = URL.createObjectURL(svgBlob);
-        const img = new Image();
-
-        await new Promise((resolve, reject) => {
-            img.onload = resolve;
-            img.onerror = reject;
-            img.src = url;
-        });
-
-        const canvas = document.createElement("canvas");
-        const rect = svgEl.getBoundingClientRect();
-        canvas.width = Math.max(rect.width * 2, 1600);
-        canvas.height = Math.max(rect.height * 2, 900);
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = getComputedStyle(svgEl).backgroundColor || "#0f172a";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        URL.revokeObjectURL(url);
-
-        const pngBlob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
-        const file = new File([pngBlob], "atlasmark-map.png", { type: "image/png" });
-
-        // 1. Mobile / supported browsers: native share sheet with PNG + caption
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-                title: "My AtlasMark Travel Map",
-                text: shareText,
-                files: [file]
-            });
-        } else if (navigator.share) {
-            await navigator.share({
-                title: "My AtlasMark Travel Map",
-                text: shareText,
-                url: "https://chemnteach.github.io/atlasmark/"
-            });
-        } else {
-            // 2. Desktop fallback: copy PNG to clipboard (or caption if blocked)
-            try {
-                await navigator.clipboard.write([
-                    new ClipboardItem({ "image/png": pngBlob })
-                ]);
-                alert("Map image copied to clipboard! Paste it directly into Facebook, X, or LinkedIn.\n\nSuggested caption:\n" + shareText);
-            } catch {
-                await navigator.clipboard.writeText(shareText);
-                alert("Caption copied to clipboard! Use Download Map (PNG) to attach your image.");
+        const btn = document.getElementById("shareMapBtn");
+        const originalText = btn.textContent;
+        btn.textContent = "Preparing...";
+        btn.disabled = true;
+    
+        try {
+            const visitedCount = (typeof state !== "undefined" && state.visited) ? state.visited.size : 0;
+            const totalCount = 245;
+            const pct = ((visitedCount / totalCount) * 100).toFixed(1);
+            const siteUrl = "https://chemnteach.github.io/atlasmark/";
+            const shareText = `I've visited ${visitedCount} / ${totalCount} destinations (${pct}% of the world)! Mapped with AtlasMark: ${siteUrl}`;
+    
+            // Render the current SVG map to a PNG blob
+            const svgEl = document.querySelector("#mapContainer svg") || document.querySelector("svg");
+            if (!svgEl) throw new Error("Map SVG element not found.");
+    
+            const serializer = new XMLSerializer();
+            let svgStr = serializer.serializeToString(svgEl);
+            if (!svgStr.includes('xmlns="http://www.w3.org/2000/svg"')) {
+                svgStr = svgStr.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
             }
-        }
-    } catch (err) {
-        if (err.name !== "AbortError") {
+    
+            const svgBlob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+            const svgUrl = URL.createObjectURL(svgBlob);
+            const img = new Image();
+    
+            await new Promise((resolve, reject) => {
+                img.onload = resolve;
+                img.onerror = () => reject(new Error("Could not render map image."));
+                img.src = svgUrl;
+            });
+    
+            const canvas = document.createElement("canvas");
+            const rect = svgEl.getBoundingClientRect();
+            canvas.width = Math.max(Math.round(rect.width * 2), 1600);
+            canvas.height = Math.max(Math.round(rect.height * 2), 900);
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = getComputedStyle(svgEl).backgroundColor || "#0f172a";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            URL.revokeObjectURL(svgUrl);
+    
+            const pngBlob = await new Promise((resolve, reject) => {
+                canvas.toBlob(b => b ? resolve(b) : reject(new Error("PNG export failed.")), "image/png");
+            });
+            const pngUrl = URL.createObjectURL(pngBlob);
+            const file = new File([pngBlob], "atlasmark-map.png", { type: "image/png" });
+    
+            // Remove any previous share modal
+            document.getElementById("atlasShareModal")?.remove();
+    
+            // Build in-page Share modal
+            const modal = document.createElement("div");
+            modal.id = "atlasShareModal";
+            modal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.72);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px;";
+            modal.innerHTML = `
+                <div style="background:#1e293b;color:#f8fafc;border:1px solid rgba(255,255,255,0.15);border-radius:14px;max-width:520px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.5);font-family:system-ui,sans-serif;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                        <h3 style="margin:0;font-size:18px;">Share Your AtlasMark Map</h3>
+                        <button id="closeShareModal" type="button" style="background:none;border:none;color:#94a3b8;font-size:22px;cursor:pointer;line-height:1;">&times;</button>
+                    </div>
+                    <img src="${pngUrl}" alt="Map preview" style="width:100%;border-radius:8px;border:1px solid rgba(255,255,255,0.1);margin-bottom:12px;display:block;" />
+                    <p style="font-size:13px;color:#cbd5e1;background:rgba(0,0,0,0.25);padding:10px;border-radius:8px;margin:0 0 14px;">${shareText}</p>
+                    <div id="shareStatusMsg" style="font-size:13px;color:#4ade80;min-height:18px;margin-bottom:10px;"></div>
+                    <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                        <button id="copyImgBtn" type="button" style="flex:1;min-width:130px;padding:9px 12px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:600;cursor:pointer;">Copy Image</button>
+                        <button id="copyTextBtn" type="button" style="flex:1;min-width:130px;padding:9px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#334155;color:#fff;font-weight:600;cursor:pointer;">Copy Caption</button>
+                        <button id="nativeShareBtn" type="button" style="flex:1;min-width:130px;padding:9px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#0f766e;color:#fff;font-weight:600;cursor:pointer;display:${navigator.share ? "inline-block" : "none"};">Device Share</button>
+                        <a href="https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}" target="_blank" rel="noopener" style="flex:1;min-width:110px;text-align:center;padding:9px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#0f172a;color:#fff;font-weight:600;text-decoration:none;font-size:13px;">Post on X</a>
+                        <a href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(siteUrl)}" target="_blank" rel="noopener" style="flex:1;min-width:110px;text-align:center;padding:9px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#1877f2;color:#fff;font-weight:600;text-decoration:none;font-size:13px;">Facebook</a>
+                        <a href="${pngUrl}" download="atlasmark-map.png" style="flex:1;min-width:130px;text-align:center;padding:9px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#475569;color:#fff;font-weight:600;text-decoration:none;font-size:13px;">Download PNG</a>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+    
+            const statusEl = modal.querySelector("#shareStatusMsg");
+            const closeModal = () => {
+                URL.revokeObjectURL(pngUrl);
+                modal.remove();
+            };
+            modal.querySelector("#closeShareModal").onclick = closeModal;
+            modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+    
+            modal.querySelector("#copyImgBtn").onclick = async () => {
+                try {
+                    await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+                    statusEl.style.color = "#4ade80";
+                    statusEl.textContent = "Map image copied! Paste it into any post or message.";
+                } catch {
+                    statusEl.style.color = "#fbbf24";
+                    statusEl.textContent = "Clipboard image copy blocked by this browser—use Download PNG instead.";
+                }
+            };
+    
+            modal.querySelector("#copyTextBtn").onclick = async () => {
+                try {
+                    await navigator.clipboard.writeText(shareText);
+                    statusEl.style.color = "#4ade80";
+                    statusEl.textContent = "Caption and link copied to clipboard!";
+                } catch {
+                    statusEl.style.color = "#fbbf24";
+                    statusEl.textContent = "Could not copy caption—select and copy the text above.";
+                }
+            };
+    
+            const nativeBtn = modal.querySelector("#nativeShareBtn");
+            if (nativeBtn && navigator.share) {
+                nativeBtn.onclick = async () => {
+                    try {
+                        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                            await navigator.share({ title: "My AtlasMark Travel Map", text: shareText, files: [file] });
+                        } else {
+                            await navigator.share({ title: "My AtlasMark Travel Map", text: shareText, url: siteUrl });
+                        }
+                        statusEl.style.color = "#4ade80";
+                        statusEl.textContent = "Shared!";
+                    } catch (e) {
+                        if (e.name !== "AbortError") {
+                            statusEl.style.color = "#fbbf24";
+                            statusEl.textContent = "Device share isn't available here—use Copy Image or Download PNG.";
+                        }
+                    }
+                };
+            }
+        } catch (err) {
             console.error("Share failed:", err);
-            alert("Could not open share sheet. Use Download Map (PNG) to save and share your map.");
+            alert("Could not prepare map for sharing: " + err.message);
+        } finally {
+            btn.textContent = originalText;
+            btn.disabled = false;
         }
-    } finally {
-        btn.textContent = originalText;
-        btn.disabled = false;
-    }
-});
+    });
     </script>
 </body>
 </html>
