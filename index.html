@@ -1275,6 +1275,33 @@
                 const worldData = await d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json");
                 state.geoFeatures = topojson.feature(worldData, worldData.objects.countries).features;
 
+                // Split French Guiana (254) out of France (250)
+                const franceIdx = state.geoFeatures.findIndex(f => String(f.id) === "250");
+                if (franceIdx !== -1 && state.geoFeatures[franceIdx].geometry.type === "MultiPolygon") {
+                    const franceFeature = state.geoFeatures[franceIdx];
+                    const fgPolys = [];
+                    const mainlandPolys = [];
+
+                    franceFeature.geometry.coordinates.forEach(poly => {
+                        const [lon, lat] = poly[0][0];
+                        if (lon > -60 && lon < -50 && lat > 0 && lat < 10) {
+                            fgPolys.push(poly);
+                        } else {
+                            mainlandPolys.push(poly);
+                        }
+                    });
+
+                    if (fgPolys.length > 0) {
+                        franceFeature.geometry.coordinates = mainlandPolys;
+                        state.geoFeatures.push({
+                            type: "Feature",
+                            id: "254",
+                            properties: { name: "French Guiana" },
+                            geometry: { type: "MultiPolygon", coordinates: fgPolys }
+                        });
+                    }
+                }
+                
                 state.geoFeatures.forEach(f => {
                     const idStr = String(f.id).padStart(3, "0");
                     state.renderedMapIds.add(idStr);
